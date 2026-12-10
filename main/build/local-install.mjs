@@ -249,7 +249,7 @@ function pull () {
   run(`git pull --ff-only origin ${BRANCH}`, REPO_DIR)
   const after = git('rev-parse HEAD')
   if (before === after) {
-    log('No new commits, reinstalling the current version')
+    log(`No new commits on origin/${BRANCH}`)
     return
   }
   installChangedPackages(before, after)
@@ -258,7 +258,8 @@ function pull () {
 /**
  * Merges upstream/UPSTREAM_BRANCH (Kvan7's repo) into BRANCH, after pulling BRANCH from origin.
  * Needs a clean working tree. On conflicts it aborts the merge and fails, naming the files.
- * Returns true if it made a merge commit (to push once the build works).
+ * Returns true if BRANCH is ahead of origin (a new merge, or an earlier one whose build failed),
+ * to push once the build works.
  */
 function mergeUpstream () {
   pull()
@@ -270,7 +271,10 @@ function mergeUpstream () {
   const behind = Number(git(`rev-list --count HEAD..${ref}`))
   if (behind === 0) {
     log(`Already up to date with ${ref}`)
-    return false
+    // e.g. an earlier merge whose build failed: push it once this build works
+    const unpushed = Number(git(`rev-list --count origin/${BRANCH}..HEAD`))
+    if (unpushed > 0) log(`${unpushed} local commit(s) not on origin/${BRANCH} yet, pushing them after the build`)
+    return unpushed > 0
   }
   const upstreamHead = git(`rev-parse --short ${ref}`)
   log(`Merging ${behind} new commit(s) from ${ref} (${upstreamHead})`)
