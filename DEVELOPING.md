@@ -72,8 +72,14 @@ from GitHub (fast-forward only), reinstalls npm packages where `package.json` or
 nothing new to pull it just reinstalls. If upstream's lockfile is out of sync,
 `npm ci` falls back to `npm install --no-save`.
 
-To take upstream changes: `git fetch upstream`, `git merge upstream/master` on `dio-ver`,
-then `git push origin dio-ver` and run the Update shortcut.
+To take Kvan7's latest changes, double-click `update-upstream.cmd` (or
+`npm run update-upstream` in `main`). It pulls `dio-ver` from GitHub, fetches
+`upstream/dev` and merges it into `dio-ver` (needs a clean working tree), reinstalls
+npm packages where they changed, rebuilds, reinstalls and restarts the app, then pushes
+`dio-ver`. If the merge has conflicts it aborts it, changes nothing and lists the
+files: merge by hand with `git merge upstream/dev`. If the build fails, the merge stays
+a local, unpushed commit. To follow releases only, set `UPSTREAM_BRANCH` in
+`main/build/local-install.mjs` to `master`.
 
 Installing from a Claude Code session in the Claude desktop app doesn't work: its
 commands run isolated, so files and registry entries they write outside the repo are

@@ -4,6 +4,8 @@
 //
 //   npm run install-local            (from main/)
 //   npm run update-local             (from main/; or update-app.cmd / the Start menu shortcut)
+//   npm run update-upstream          (from main/; or update-upstream.cmd): merge Kvan7's
+//                                    UPSTREAM_BRANCH into BRANCH, build, install, push
 //   node build/local-install.mjs --hook   (used by .git/hooks/post-commit)
 //
 // - Installs into %LOCALAPPDATA%\Programs\<PRODUCT_NAME> with a Start menu shortcut.
@@ -31,6 +33,10 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 export const BRANCH = 'dio-ver'
+// update-upstream.cmd merges this branch of Kvan7's repo (remote "upstream") into BRANCH
+const UPSTREAM_REMOTE = 'upstream'
+const UPSTREAM_BRANCH = 'dev'
+const UPSTREAM_REPO = 'Kvan7/Exiled-Exchange-2'
 export const PRODUCT_NAME = 'Exiled Exchange 2 f. Dio' // productName in electron-builder.yml
 export const INSTALL_DIR = path.join(process.env.LOCALAPPDATA ?? '', 'Programs', PRODUCT_NAME)
 export const INSTALLED_EXE = path.join(INSTALL_DIR, `${PRODUCT_NAME}.exe`)
@@ -220,12 +226,25 @@ function npmInstall (/** @type {string} */ dir) {
   }
 }
 
-/** Pulls BRANCH from origin; reinstalls npm packages of the parts whose package files changed. */
-function pull () {
+/** Reinstalls npm packages of the parts whose package files changed between two commits. */
+function installChangedPackages (/** @type {string} */ before, /** @type {string} */ after) {
+  const changed = git(`diff --name-only ${before} ${after}`).split('\n')
+  for (const dir of [RENDERER_DIR, MAIN_DIR]) {
+    const part = path.basename(dir)
+    if (changed.includes(`${part}/package-lock.json`) || changed.includes(`${part}/package.json`)) npmInstall(dir)
+  }
+}
+
+function assertOnBranch () {
   const branch = git('rev-parse --abbrev-ref HEAD')
   if (branch !== BRANCH) {
     throw new Error(`The repo is on branch "${branch}", switch to "${BRANCH}" to update`)
   }
+}
+
+/** Pulls BRANCH from origin; reinstalls npm packages of the parts whose package files changed. */
+function pull () {
+  assertOnBranch()
   const before = git('rev-parse HEAD')
   run(`git pull --ff-only origin ${BRANCH}`, REPO_DIR)
   const after = git('rev-parse HEAD')
@@ -233,11 +252,44 @@ function pull () {
     log('No new commits, reinstalling the current version')
     return
   }
-  const changed = git(`diff --name-only ${before} ${after}`).split('\n')
-  for (const dir of [RENDERER_DIR, MAIN_DIR]) {
-    const part = path.basename(dir)
-    if (changed.includes(`${part}/package-lock.json`) || changed.includes(`${part}/package.json`)) npmInstall(dir)
+  installChangedPackages(before, after)
+}
+
+/**
+ * Merges upstream/UPSTREAM_BRANCH (Kvan7's repo) into BRANCH, after pulling BRANCH from origin.
+ * Needs a clean working tree. On conflicts it aborts the merge and fails, naming the files.
+ * Returns true if it made a merge commit (to push once the build works).
+ */
+function mergeUpstream () {
+  pull()
+  if (git('status --porcelain --untracked-files=no')) {
+    throw new Error('The working tree has uncommitted changes, commit or stash them first')
   }
+  run(`git fetch ${UPSTREAM_REMOTE} ${UPSTREAM_BRANCH}`, REPO_DIR)
+  const ref = `${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`
+  const behind = Number(git(`rev-list --count HEAD..${ref}`))
+  if (behind === 0) {
+    log(`Already up to date with ${ref}`)
+    return false
+  }
+  const upstreamHead = git(`rev-parse --short ${ref}`)
+  log(`Merging ${behind} new commit(s) from ${ref} (${upstreamHead})`)
+  const before = git('rev-parse HEAD')
+  const message = `Merge upstream ${UPSTREAM_BRANCH} (${UPSTREAM_REPO} ${upstreamHead}) into ${BRANCH}`
+  try {
+    child_process.execFileSync('git', ['merge', '--no-ff', '-m', message, ref], { cwd: REPO_DIR, stdio: 'inherit' })
+  } catch {
+    const conflicts = git('diff --name-only --diff-filter=U').split('\n').filter(Boolean)
+    try { git('merge --abort') } catch {}
+    throw new Error(`Merging ${ref} has conflicts, nothing was changed. Merge it by hand:\n` +
+      `  git merge ${ref}\nConflicting files:\n  ${conflicts.join('\n  ') || '(see git output)'}`)
+  }
+  installChangedPackages(before, git('rev-parse HEAD'))
+  return true
+}
+
+function pushBranch () {
+  run(`git push origin ${BRANCH}`, REPO_DIR)
 }
 
 const WIN_CODE_SIGN = {
@@ -353,6 +405,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // %LOCALAPPDATA% and HKCU is only visible inside it, so an install from there doesn't
   // exist for Windows (no Start menu target, no start with Windows).
   const fromClaude = process.env.CLAUDECODE === '1' && !process.argv.includes('--force')
+  const upstream = process.argv.includes('--upstream')
+  if (fromClaude && upstream) {
+    // git and the build only write inside the repo, so they work from here; the install doesn't
+    try {
+      if (mergeUpstream()) {
+        await build()
+        pushBranch()
+      }
+    } catch (e) {
+      log(`FAILED: ${e instanceof Error ? e.message : String(e)}`)
+      process.exit(1)
+    }
+  }
   if (fromClaude) {
     if (startAutoUpdateTask()) {
       log(`Started from Claude Code: installing via the "${AUTO_TASK}" task, in your Windows session`)
@@ -364,11 +429,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   if (!fromClaude && acquireLock()) {
     try {
-      if (process.argv.includes('--update')) pull()
+      let merged = false
+      if (upstream) merged = mergeUpstream()
+      else if (process.argv.includes('--update')) pull()
       do {
         fs.writeFileSync(LOCK_FILE, String(process.pid))
         await buildAndInstall()
       } while (fs.readFileSync(LOCK_FILE, 'utf-8').includes('rerun'))
+      // push the merge only once it builds; if the build fails it stays a local commit
+      if (merged) pushBranch()
       log('Done')
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
