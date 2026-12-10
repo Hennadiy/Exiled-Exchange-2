@@ -295,7 +295,9 @@ function acquireLock () {
 
 /** Builds main/dist/win-unpacked. */
 export async function build () {
-  run('npm run make-index-files', RENDERER_DIR)
+  // older upstream versions need this step; newer ones generate the index files in `vite build`
+  const rendererScripts = JSON.parse(fs.readFileSync(path.join(RENDERER_DIR, 'package.json'), 'utf-8')).scripts ?? {}
+  if (rendererScripts['make-index-files']) run('npm run make-index-files', RENDERER_DIR)
   run('npm run build', RENDERER_DIR)
   run('npm run build', MAIN_DIR)
   await ensureWinCodeSign()
