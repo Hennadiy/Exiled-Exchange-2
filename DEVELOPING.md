@@ -50,6 +50,43 @@ npm run build
 CSC_NAME="Certificate name in Keychain" npm run package
 ```
 
+# Local install (Windows, this fork)
+
+```shell
+cd main
+npm run install-local
+```
+
+Builds the app as **Exiled Exchange 2 f. Dio**, installs it into
+`%LOCALAPPDATA%\Programs\Exiled Exchange 2 f. Dio` with a Start menu shortcut,
+registers it to start with Windows, and starts it. It uninstalls the official
+"Exiled Exchange 2" if it's there (both would start with Windows and fight over the
+hotkeys); settings in `%APPDATA%\exiled-exchange-2` are shared and kept. It also
+installs a git `post-commit` hook: every commit on the `dio-ver` branch rebuilds and
+reinstalls in the background (log: `main/dist/local-install.log`).
+
+To update, run **Update Exiled Exchange 2 f. Dio** from the Start menu (or double-click
+`update-app.cmd`, or `npm run update-local` in `main`). It pulls the latest `dio-ver`
+from GitHub (fast-forward only), reinstalls npm packages where `package.json` or
+`package-lock.json` changed, then rebuilds, reinstalls and restarts the app. With
+nothing new to pull it just reinstalls. If upstream's lockfile is out of sync,
+`npm ci` falls back to `npm install --no-save`.
+
+To take upstream changes: `git fetch upstream`, `git merge upstream/master` on `dio-ver`,
+then `git push origin dio-ver` and run the Update shortcut.
+
+Installing from a Claude Code session in the Claude desktop app doesn't work: its
+commands run isolated, so files and registry entries they write outside the repo are
+invisible to Windows. So an install or update run normally also registers an on-demand
+scheduled task, "Auto-update Exiled Exchange 2 f. Dio" (runs `main/build/auto-update.cmd`
+hidden, logs to `main/dist/local-install.log`). From Claude Code, the script (and the
+post-commit hook after Claude's commits) only starts that task, which installs in your
+Windows session. Until the task exists, run `update-app.cmd` once. `--force` installs
+from Claude Code anyway; `--build-only` only builds `main/dist/win-unpacked`.
+
+`npm run dev` in `main` closes the installed app first (they share hotkeys, config and
+the single-instance lock) and starts it again when dev is stopped with Ctrl-C.
+
 # How to release a build
 
 1. Commit all changes
