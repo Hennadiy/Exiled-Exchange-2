@@ -33,9 +33,10 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 export const BRANCH = 'dio-ver'
-// update-upstream.cmd merges this branch of Kvan7's repo (remote "upstream") into BRANCH
+// update-upstream.cmd merges this branch of Kvan7's repo (remote "upstream") into BRANCH:
+// master holds his releases; 'dev' would also take unreleased work
 const UPSTREAM_REMOTE = 'upstream'
-const UPSTREAM_BRANCH = 'dev'
+const UPSTREAM_BRANCH = 'master'
 const UPSTREAM_REPO = 'Kvan7/Exiled-Exchange-2'
 export const PRODUCT_NAME = 'Exiled Exchange 2 f. Dio' // productName in electron-builder.yml
 export const INSTALL_DIR = path.join(process.env.LOCALAPPDATA ?? '', 'Programs', PRODUCT_NAME)
