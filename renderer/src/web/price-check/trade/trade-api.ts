@@ -13,6 +13,8 @@ import {
 const API_FETCH_LIMIT = 100;
 const MIN_NOT_GROUPED = 7;
 const MIN_GROUPED = 10;
+// listing pages (10 each) requested at once after the first two
+const PARALLEL_FETCHES = 3;
 
 export function useTradeApi() {
   let searchId = 0;
@@ -98,31 +100,44 @@ export function useTradeApi() {
         await Promise.all([r1, r2]);
       }
 
+      // then more pages until there are enough distinct sellers, a few at a time:
+      // each request takes seconds, so waiting for one before starting the next is slow
       let fetched = 20;
-      async function fetchMore(): Promise<void> {
-        if (_searchId !== searchId) return;
+      const fetchLimit = Math.min(_searchResult.result.length, API_FETCH_LIMIT);
+      const needMore = () => {
         const totalGrouped = groupedResults.value.length;
         const totalNotGrouped = groupedResults.value.reduce(
           (len, res) => (res.listedTimes <= 2 ? len + 1 : len),
           0,
         );
-        if (
-          (totalNotGrouped < MIN_NOT_GROUPED || totalGrouped < MIN_GROUPED) &&
-          fetched < _searchResult.result.length &&
-          fetched < API_FETCH_LIMIT
+        return totalNotGrouped < MIN_NOT_GROUPED || totalGrouped < MIN_GROUPED;
+      };
+      while (fetched < fetchLimit && needMore()) {
+        // a newer search started
+        if (_searchId !== searchId) return;
+        // results are added in page order, each as soon as it and the pages before it arrive
+        let added = Promise.resolve();
+        for (
+          let page = 0;
+          page < PARALLEL_FETCHES && fetched < fetchLimit;
+          page++
         ) {
-          await requestResults(
+          const request = requestResults(
             _searchResult.id,
             _searchResult.result.slice(fetched, fetched + 10),
             { accountName: AppConfig().accountName },
-          ).then((results) => {
-            _fetchResults.push(...results);
-          });
+          );
+          // a page that fails here still fails the search, below
+          request.catch(() => {});
+          added = added
+            .then(() => request)
+            .then((results) => {
+              if (_searchId === searchId) _fetchResults.push(...results);
+            });
           fetched += 10;
-          await fetchMore();
         }
+        await added;
       }
-      await fetchMore();
     } catch (err) {
       error.value = (err as Error).message;
     }
