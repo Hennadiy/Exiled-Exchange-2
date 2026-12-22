@@ -16,6 +16,8 @@ import { useTradeData } from "@/web/background/TradeData";
 import { GEM, ItemCategory } from "@/parser/meta";
 import { ItemRarity } from "@/parser/ParsedItem";
 
+import { fillUniqueIcon } from "./unique-icons";
+
 export * from "./interfaces";
 
 export let ITEM_DROP: DropEntry[];
@@ -196,7 +198,9 @@ async function loadItems(language: string) {
       const out: BaseType[] = [];
       while (start !== ndjson.length) {
         const end = ndjson.indexOf("\n", start);
-        const record = JSON.parse(ndjson.slice(start, end)) as BaseType;
+        const record = fillUniqueIcon(
+          JSON.parse(ndjson.slice(start, end)) as BaseType,
+        );
         if (record.namespace === ns && record[prop] === name) {
           out.push(record);
           if (!record.disc && !record.unique) break;
@@ -211,7 +215,12 @@ async function loadItems(language: string) {
 
   ITEM_BY_TRANSLATED = commonFind(indexNames, "name");
   ITEM_BY_REF = commonFind(indexRefNames, "refName");
-  ITEMS_ITERATOR = ndjsonFindLines<BaseType>(ndjson);
+  const findItems = ndjsonFindLines<BaseType>(ndjson);
+  ITEMS_ITERATOR = function* (includes, andIncludes) {
+    for (const item of findItems(includes, andIncludes)) {
+      yield fillUniqueIcon(item);
+    }
+  };
   GEM_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "GEM"'));
   UNIQUE_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "UNIQUE"'));
   ITEM_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "ITEM"'));
